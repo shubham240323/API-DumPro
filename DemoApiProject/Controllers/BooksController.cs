@@ -7,9 +7,11 @@ using System.Web.Http;
 using DAL;
 using WebApplication1;
 using DAL.Models;
+using DemoApiProject.Filters;
 
 namespace DemoApiProject.Controllers
 {
+    //[JwtAuthorize]
     public class BooksController : ApiController
     {
         BooksController()
@@ -19,7 +21,7 @@ namespace DemoApiProject.Controllers
             List<DepartmentModel> departments = d1.GetList();
             List<PublicationModel> publications = p1.GetList();
         }
-
+        [JwtAuthorize]
         [HttpPost]
         public HttpResponseMessage GetCompleteBookIssueDetails(int bookIssueId)
         {
@@ -54,8 +56,8 @@ namespace DemoApiProject.Controllers
                 });
             }
         }
-    
-    [HttpPost]
+        [JwtAuthorize]
+        [HttpPost]
         public HttpResponseMessage Bookgetlist(BooksModel model)
         {
             Books bookObj = new Books();
@@ -79,7 +81,7 @@ namespace DemoApiProject.Controllers
             return result;
 
         }
-
+        [JwtAuthorize]
         [HttpGet]
         public HttpResponseMessage DepartmentGetList()
         {
@@ -90,6 +92,7 @@ namespace DemoApiProject.Controllers
             return result = Request.CreateResponse(HttpStatusCode.OK, departments);
 
         }
+        [JwtAuthorize]
         [HttpGet]
         public HttpResponseMessage PublicationsGetList()
         {
@@ -97,8 +100,9 @@ namespace DemoApiProject.Controllers
             List<PublicationModel> publications = p1.GetList();
 
             HttpResponseMessage result = null;
-            return result=Request.CreateResponse(HttpStatusCode.OK, publications);
+            return result = Request.CreateResponse(HttpStatusCode.OK, publications);
         }
+        [JwtAuthorize]
         [HttpGet]
         public HttpResponseMessage GetBookById(int id)
         {
@@ -116,6 +120,7 @@ namespace DemoApiProject.Controllers
                
             }
         }
+        [JwtAuthorize]
         [HttpGet]
         public HttpResponseMessage DeleteBook(int id)
         {
@@ -125,7 +130,7 @@ namespace DemoApiProject.Controllers
                 return Request.CreateResponse(HttpStatusCode.OK, result);
             
         }
-
+        [JwtAuthorize]
         [HttpPost]
         public HttpResponseMessage SaveBook(BooksModel model)
         {

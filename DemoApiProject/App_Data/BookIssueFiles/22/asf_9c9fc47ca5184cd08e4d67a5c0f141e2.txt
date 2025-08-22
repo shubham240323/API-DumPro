@@ -1,0 +1,477 @@
+@model DAL.BookIssueModel
+@{
+    var user = ViewBag.User as DAL.UserModel;
+    ViewBag.Title = "Book Borrow Details";
+}
+
+<h2>Book Borrow Details</h2>
+
+@if (Model == null)
+{
+    <p>No Book Borrow record found.</p>
+}
+else
+{
+
+    <div class="form-inline">
+        <label for="bookIssueDropdown">Select Borrow ID:</label>
+        @Html.DropDownList("bookIssueDropdown", ViewBag.AllIssueIds as SelectList, "-- Select ID --", new { @class = "form-control", id = "bookIssueDropdown" })
+    </div>
+    <br />
+    <div class="well">
+        <strong>Borrow ID:</strong> @Model.BookIssueID <br />
+        <strong>User:</strong> @(user?.UserName ?? "Unknown") <br />
+        <strong>Borrow Date:</strong> @Model.IssueDate.ToString("dd MMM yyyy") <br />
+    </div>
+
+    <h3>Books Borrowed</h3>
+    <table class="table table-bordered table-striped" id="booksTable">
+        <thead>
+            <tr>
+                <th>Book Name</th>
+                <th>Quantity</th>
+                <th style="width: 100px;">Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            @for (int i = 0; i < Model.BookIssueDetails.Count; i++)
+            {
+                <tr data-id="@Model.BookIssueDetails[i].BookIssueDetailID">
+                    <td>@Model.BookIssueDetails[i].BookName</td>
+                    <td>
+                        <input type="number" class="form-control quantity" value="@Model.BookIssueDetails[i].Quantity" min="1" />
+                    </td>
+                    <td>
+                        <button type="button" class="btn btn-danger btn-sm remove-btn">Remove</button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    <button id="saveBtn" class="btn btn-primary">Save</button>
+}
+
+@section scripts {
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script>
+        $(document).ready(function () {
+
+            document.getElementById("bookIssueDropdown").addEventListener("change", function () {
+                var selectedId = this.value;
+                if (selectedId) {
+                    window.location.href = '@Url.Action("Details", "BookIssue")' + '?id=' + selectedId;
+                }
+            });
+            // Remove row from DOM
+            $('#booksTable').on('click', '.remove-btn', function () {
+                $(this).closest('tr').remove();
+            });
+
+            // Save updated quantities to DB
+            $('#saveBtn').click(function () {
+                var issueId = @Model.BookIssueID;
+                var bookDetails = [];
+
+                $('#booksTable tbody tr').each(function () {
+                    var detailId = $(this).data('id');
+                    var quantity = $(this).find('.quantity').val();
+
+                    bookDetails.push({
+                        BookIssueDetailID: detailId,
+                        Quantity: quantity
+                    });
+                });
+
+                $.ajax({
+                    url: '@Url.Action("UpdateBookIssueQuantities", "BookIssue")',
+                    type: 'POST',
+                    contentType: 'application/json',
+                    data: JSON.stringify({
+                        issueId: issueId,
+                        details: bookDetails
+                    }),
+                    success: function (res) {
+                        if (res.success) {
+                            alert("Changes saved successfully!");
+                        } else {
+                            alert("Error saving data.");
+                        }
+                    },
+                    error: function () {
+                        alert("AJAX error occurred.");
+                    }
+                });
+            });
+        });
+    </script>
+}
+
+
+using DAL;
+using DAL.Models;
+using System.Collections.Generic;
+using System.Web.Mvc;
+
+public class BookIssueController : Controller
+{
+    private BookIssue dal = new BookIssue();
+
+    //public ActionResult Test()
+    //{
+    //    return Content("BookIssueController is reachable");
+    //}
+    //public ActionResult Details(int id)
+    //{
+    //    return Content("Details action reached with id = " + id);
+    //}
+    public ActionResult Details(int id = 0)
+    {
+        var allIds = dal.GetAllBookIssueIds();  // Add this method in DAL (shown below)
+        ViewBag.AllIssueIds = new SelectList(allIds, "BookIssueID", "BookIssueID", id);
+
+        var borrowDetails = dal.GetBookIssueById(id);
+        if (borrowDetails != null)
+        {
+            borrowDetails.BookIssueDetails = dal.GetBookIssueDetails(id);
+            ViewBag.User = dal.GetUserByIssueId(id);
+        }
+
+        return View("BookBorrowDetails", borrowDetails);
+    }
+
+
+using System;
+using System.Collections.Generic;
+using System.Data;
+using System.Data.Common;
+using Microsoft.Practices.EnterpriseLibrary.Data;
+using DAL.Models;
+using WebApplication1;
+
+namespace DAL
+{
+    public class BookIssue
+    {
+        private Database db;
+
+        public BookIssue()
+        {
+            db = DatabaseFactory.CreateDatabase();
+        }
+
+        public BookIssueModel GetBookIssueById(int bookIssueId)
+        {
+            BookIssueModel issue = null;
+            try
+            {
+                DbCommand cmd = db.GetStoredProcCommand("GetBookIssueById");
+                db.AddInParameter(cmd, "@BookIssueID", DbType.Int32, bookIssueId);
+
+                DataSet ds = db.ExecuteDataSet(cmd);
+
+                if (ds.Tables.Count > 0 && ds.Tables[0].Rows.Count > 0)
+                {
+                    DataRow row = ds.Tables[0].Rows[0];
+                    issue = new BookIssueModel
+                    {
+                        BookIssueID = Convert.ToInt32(row["BookIssueID"]),
+                        UserID = Convert.ToInt32(row["UserID"]),
+                        IssueDate = Convert.ToDateTime(row["IssueDate"])
+                    };
+                }
+            }
+            catch (Exception ex)
+            {
+                ExceptionLog.ExceptionInsertion(ex);
+                ExceptionsLog.ExceptionInsertion(ex);
+            }
+            return issue;
+        }
+
+        public UserModel GetUserByIssueId(int bookIssueId)
+        {
+            UserModel user = null;
+            try
+            {
+                DbCommand cmd = db.GetStoredProcCommand("GetUserByBookIssueId");
+                db.AddInParameter(cmd, "@IssueID", DbType.Int32, bookIssueId);
+
+                DataSet ds = db.ExecuteDataSet(cmd);
+
+                if (ds.Tables.Count > 0 && ds.Tables[0].Rows.Count > 0)
+                {
+                    DataRow row = ds.Tables[0].Rows[0];
+                    user = new UserModel
+                    {
+                        UserID = Convert.ToInt32(row["UserID"]),
+                        UserName = row["UserName"].ToString()
+                    };
+                }
+            }
+            catch (Exception ex)
+            {
+                ExceptionLog.ExceptionInsertion(ex);
+                ExceptionsLog.ExceptionInsertion(ex);
+            }
+            return user;
+        }
+
+        public List<BookIssueDetailModel> GetBookIssueDetails(int bookIssueId)
+        {
+            List<BookIssueDetailModel> details = new List<BookIssueDetailModel>();
+            try
+            {
+                DbCommand cmd = db.GetStoredProcCommand("GetBookIssueDetailsByIssueId");
+                db.AddInParameter(cmd, "@IssueID", DbType.Int32, bookIssueId);
+
+                DataSet ds = db.ExecuteDataSet(cmd);
+
+                if (ds.Tables.Count > 0)
+                {
+                    foreach (DataRow row in ds.Tables[0].Rows)
+                    {
+                        details.Add(new BookIssueDetailModel
+                        {
+                            BookIssueDetailID = Convert.ToInt32(row["BookIssueID"]),
+                            BookIssueID = Convert.ToInt32(row["BookIssueID"]),
+                            BookID = Convert.ToInt32(row["BookID"]),
+                            BookName = row["BookName"].ToString(),
+                            Quantity = Convert.ToInt32(row["Quantity"])
+                        });
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                ExceptionLog.ExceptionInsertion(ex);
+                ExceptionsLog.ExceptionInsertion(ex);
+            }
+            return details;
+        }
+        public List<BookIssueModel> GetAllBookIssueIds()
+        {
+            List<BookIssueModel> ids = new List<BookIssueModel>();
+            try
+            {
+                DbCommand cmd = db.GetStoredProcCommand("GetAllBookIssueIds");
+                DataSet ds = db.ExecuteDataSet(cmd);
+
+                if (ds.Tables.Count > 0)
+                {
+                    foreach (DataRow row in ds.Tables[0].Rows)
+                    {
+                        ids.Add(new BookIssueModel
+                        {
+                            BookIssueID = Convert.ToInt32(row["BookIssueID"])
+                        });
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                ExceptionLog.ExceptionInsertion(ex);
+                ExceptionsLog.ExceptionInsertion(ex);
+            }
+            return ids;
+        }
+
+    }
+}
+
+
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+
+namespace DAL
+{
+    
+
+    public class BookIssueDetailModel
+    {
+        public int BookIssueDetailID { get; set; }
+        public int BookIssueID { get; set; }
+        public int BookID { get; set; }
+        public string BookName { get; set; }
+        public int Quantity { get; set; }
+    }
+}
+
+
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+
+namespace DAL
+{
+    public class BookIssueModel
+    {
+        public int BookIssueID { get; set; }
+        public int UserID { get; set; }
+        public DateTime IssueDate { get; set; }
+        public List<BookIssueDetailModel> BookIssueDetails { get; set; } = new List<BookIssueDetailModel>();
+    }
+}
+
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+
+namespace DAL
+{
+    public class UserModel
+    {
+        public int UserID { get; set; }
+        public string UserName { get; set; }
+    }
+}
+
+
+
+using System;
+using System.Collections.Generic;
+using System.Data;
+using System.Data.Common;
+using Microsoft.Practices.EnterpriseLibrary.Data;
+using DAL.Models;
+using WebApplication1;
+
+namespace DAL
+{
+    public class BookIssue
+    {
+        private Database db;
+
+        public BookIssue()
+        {
+            db = DatabaseFactory.CreateDatabase();
+        }
+
+        public BookIssueModel GetBookIssueById(int bookIssueId)
+        {
+            BookIssueModel issue = null;
+            try
+            {
+                DbCommand cmd = db.GetStoredProcCommand("GetBookIssueById");
+                db.AddInParameter(cmd, "@BookIssueID", DbType.Int32, bookIssueId);
+
+                DataSet ds = db.ExecuteDataSet(cmd);
+
+                if (ds.Tables.Count > 0 && ds.Tables[0].Rows.Count > 0)
+                {
+                    DataRow row = ds.Tables[0].Rows[0];
+                    issue = new BookIssueModel
+                    {
+                        BookIssueID = Convert.ToInt32(row["BookIssueID"]),
+                        UserID = Convert.ToInt32(row["UserID"]),
+                        IssueDate = Convert.ToDateTime(row["IssueDate"])
+                    };
+                }
+            }
+            catch (Exception ex)
+            {
+                ExceptionLog.ExceptionInsertion(ex);
+                ExceptionsLog.ExceptionInsertion(ex);
+            }
+            return issue;
+        }
+
+        public UserModel GetUserByIssueId(int bookIssueId)
+        {
+            UserModel user = null;
+            try
+            {
+                DbCommand cmd = db.GetStoredProcCommand("GetUserByBookIssueId");
+                db.AddInParameter(cmd, "@IssueID", DbType.Int32, bookIssueId);
+
+                DataSet ds = db.ExecuteDataSet(cmd);
+
+                if (ds.Tables.Count > 0 && ds.Tables[0].Rows.Count > 0)
+                {
+                    DataRow row = ds.Tables[0].Rows[0];
+                    user = new UserModel
+                    {
+                        UserID = Convert.ToInt32(row["UserID"]),
+                        UserName = row["UserName"].ToString()
+                    };
+                }
+            }
+            catch (Exception ex)
+            {
+                ExceptionLog.ExceptionInsertion(ex);
+                ExceptionsLog.ExceptionInsertion(ex);
+            }
+            return user;
+        }
+
+        public List<BookIssueDetailModel> GetBookIssueDetails(int bookIssueId)
+        {
+            List<BookIssueDetailModel> details = new List<BookIssueDetailModel>();
+            try
+            {
+                DbCommand cmd = db.GetStoredProcCommand("GetBookIssueDetailsByIssueId");
+                db.AddInParameter(cmd, "@IssueID", DbType.Int32, bookIssueId);
+
+                DataSet ds = db.ExecuteDataSet(cmd);
+
+                if (ds.Tables.Count > 0)
+                {
+                    foreach (DataRow row in ds.Tables[0].Rows)
+                    {
+                        details.Add(new BookIssueDetailModel
+                        {
+                            BookIssueDetailID = Convert.ToInt32(row["BookIssueID"]),
+                            BookIssueID = Convert.ToInt32(row["BookIssueID"]),
+                            BookID = Convert.ToInt32(row["BookID"]),
+                            BookName = row["BookName"].ToString(),
+                            Quantity = Convert.ToInt32(row["Quantity"])
+                        });
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                ExceptionLog.ExceptionInsertion(ex);
+                ExceptionsLog.ExceptionInsertion(ex);
+            }
+            return details;
+        }
+        public List<BookIssueModel> GetAllBookIssueIds()
+        {
+            List<BookIssueModel> ids = new List<BookIssueModel>();
+            try
+            {
+                DbCommand cmd = db.GetStoredProcCommand("GetAllBookIssueIds");
+                DataSet ds = db.ExecuteDataSet(cmd);
+
+                if (ds.Tables.Count > 0)
+                {
+                    foreach (DataRow row in ds.Tables[0].Rows)
+                    {
+                        ids.Add(new BookIssueModel
+                        {
+                            BookIssueID = Convert.ToInt32(row["BookIssueID"])
+                        });
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                ExceptionLog.ExceptionInsertion(ex);
+                ExceptionsLog.ExceptionInsertion(ex);
+            }
+            return ids;
+        }
+
+    }
+}
